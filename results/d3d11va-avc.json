@@ -1,0 +1,58 @@
+[
+  {
+    "clip": "tiny",
+    "size": "320x192",
+    "frames": 8,
+    "sha256": "7f3cb43ab19b51e96ca409829bf36260ec0de6f08b557e7d9fceed7322b54a4f",
+    "video_ns": 397800
+  },
+  {
+    "clip": "avc",
+    "size": "1280x720",
+    "frames": 48,
+    "sha256": "47c1b9f3fbcb2f740ed3efb44a86497c16dc25f15608b0e49051c48657492e7c",
+    "video_ns": 36799776
+  },
+  {
+    "clip": "fhd",
+    "size": "1920x1080",
+    "frames": 24,
+    "sha256": "6cf36faa2871b29240e8a3f1e6e6d9171d74b529500dce6979f4c69e4280b1a8",
+    "video_ns": 39216384
+  },
+  {
+    "clip": "base",
+    "size": "640x360",
+    "frames": 60,
+    "sha256": "8b04d510b0a73369bf86634d91f39cca5ed6f3ff1adc11cfb94ea18162cb6962",
+    "video_ns": 8626680
+  },
+  {
+    "clip": "crop",
+    "size": "854x478",
+    "frames": 49,
+    "sha256": "cfcdda1da14395cc076f381e9bfa30dd898cfb16e6cbf78f8fc2c24b1fef31b2",
+    "video_ns": 16403976
+  },
+  {
+    "clip": "scale",
+    "size": "640x368",
+    "frames": 48,
+    "sha256": "4f0a26d486beb64cb790d2d333b525406e09cf6277d43d0b4e0cbd42273d6ab0",
+    "video_ns": 9355536
+  },
+  {
+    "clip": "many",
+    "size": "1280x720",
+    "frames": 144,
+    "sha256": "e1f1b266be8e835e2f6ccd564daf2983e6bcb8b9ce401ddfe245a4db903e9b11",
+    "video_ns": 102716640
+  },
+  {
+    "clip": "long",
+    "size": "1920x1080",
+    "frames": 240,
+    "sha256": "eba41dc2a4c908bfce650c28d5119ef53d471c342f124b0dec4a175b37196583",
+    "video_ns": 383477328
+  }
+]

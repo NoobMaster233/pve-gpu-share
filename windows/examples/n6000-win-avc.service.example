@@ -1,0 +1,31 @@
+[Unit]
+Description=Experimental Windows D3D11 H.264 decode worker
+After=n6000-win-mf.service
+BindsTo=n6000-win-mf.service
+JoinsNamespaceOf=n6000-win-mf.service
+[Service]
+Type=exec
+WorkingDirectory=/opt/n6000-win-mf
+ExecStart=/usr/bin/python3 -IBu server.py --avc
+Environment=LIBVA_DRIVER_NAME=iHD
+Environment=LIBVA_MESSAGING_LEVEL=1
+DynamicUser=yes
+SupplementaryGroups=render
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+DevicePolicy=closed
+DeviceAllow=/dev/dri/renderD128 rw
+MemoryMax=700M
+MemorySwapMax=0
+LimitCORE=0
+TasksMax=40
+TimeoutStopSec=3s

@@ -8,12 +8,15 @@
 | --- | --- |
 | Windows 图形 | Yttrium → VirtIO GPU / Venus → 宿主 Mesa 和 Intel 核显 |
 | Windows 视频 | [Media Foundation 组件与实测](windows/) → 独立 TAP → 宿主 Intel iHD，支持 H.264 和 HEVC 编解码 |
+| Windows 原生硬解实验 | [D3D11VA H.264](windows/d3d11va/) → Yttrium 用户态驱动实验分支 → 独立 TAP → 宿主 Intel iHD |
 | 飞牛转码 | [VA-API 来宾驱动](media/driver.cpp) → VSOCK → [宿主进程](media/host.cpp) → Intel iHD |
 | 本地显示 | QEMU D-Bus → [DMA-BUF 查看器](display/viewer.c) → Wayland → HDMI |
 
 Windows 3D 使用上游驱动。可选的 [NV12 补丁](windows/#nv12) 改进了 D3D11 视频纹理读写，默认关闭。仓库提供视频桥、显示查看器、检测工具和实测数据。适合有独立管理通道的可信实验环境，需自行适配 QEMU 参数和系统服务。
 
 ## 先看结果
+
+在 Windows x64 实验机上，原版 FFmpeg 使用 D3D11VA 硬解八段 H.264，621 帧的输出与软件解码完全一致。mpv 自动选中 D3D11VA，与飞牛 HEVC 转码同时运行。[驱动补丁、验证步骤和限制](windows/d3d11va/) 独立于基础 3D 和 Media Foundation 方案。
 
 同一个游戏存档，重放同一组操作，每轮取 9 秒。下表统计 HDMI 输出相邻两次扫描之间的画面变化，包含特效和界面刷新。
 

@@ -2,6 +2,7 @@
 import selectors
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -16,16 +17,18 @@ def check_interfaces(text, ready=False):
         raise SystemExit("expected a private network namespace and dedicated TAP")
 
 
-def main():
+def main(avc=False):
+    address = (ADDRESS[0], 49162) if avc else ADDRESS
+    worker = WORKER.with_name("avc-worker") if avc else WORKER
     interfaces = Path("/proc/net/dev")
-    if not WORKER.is_file():
-        raise SystemExit("missing mf-worker")
+    if not worker.is_file():
+        raise SystemExit(f"missing {worker.name}")
     with socket.socket() as listener, selectors.DefaultSelector() as sel:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         for _ in range(150):
             check_interfaces(interfaces.read_text())
             try:
-                listener.bind(ADDRESS)
+                listener.bind(address)
                 break
             except OSError:
                 time.sleep(0.1)
@@ -35,7 +38,7 @@ def main():
         listener.listen(4)
         listener.setblocking(False)
         sel.register(listener, selectors.EVENT_READ)
-        print("ready", ADDRESS, flush=True)
+        print("ready", address, flush=True)
         active = []
         while True:
             active = [p for p in active if p.poll() is None]
@@ -51,8 +54,10 @@ def main():
                     continue
                 client.setblocking(True)
                 client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                active.append(subprocess.Popen([str(WORKER)], stdin=client, stdout=client))
+                active.append(subprocess.Popen([str(worker)], stdin=client, stdout=client))
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] not in ([], ["--avc"]):
+        raise SystemExit("usage: server.py [--avc]")
+    main(avc=len(sys.argv) == 2)

@@ -9,6 +9,8 @@ Windows 应用可通过 [Media Foundation](https://learn.microsoft.com/en-us/win
 | D3D11 纹理 | 默认 BGRA。实测 x64 用户态驱动补丁另支持 NV12，可省去两次色彩转换 |
 | 只接受 D3D11VA、DXVA2 或 Intel QSV 的应用 | 这条媒体路径不提供这些接口。实测 D3D11 视频设备查询返回 `E_NOINTERFACE`，解码配置为 0 |
 
+另外提供独立的 [H.264 D3D11VA 驱动实验](d3d11va/)。它增加一项硬件解码配置，需额外部署配套服务和 x64 用户态驱动。仅安装本页组件时仍按上表工作。
+
 ## 构建
 
 在 Debian 12 x86-64 上准备 `build-essential pkg-config libva-dev libdrm-dev g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix python3 ffmpeg`。从仓库根目录执行，使用独立的 FFmpeg 源码和输出目录。
@@ -72,7 +74,7 @@ python3 windows/speed.py speed.log
 
 [实验性 Yttrium 分支](https://github.com/NoobMaster233/virtio-win-mesa/commit/664715eba6be1456bd1ab1910e0227aef5e992db) 基于 `yttrium-experimental` 的 `76c095bbbd87`。使用 MinGW GCC 10.3 的测试版本还包含[两处 C11 编译修正](https://github.com/arehnman/virtio-win-mesa/pull/2)。仅在有独立恢复通道的临时 Windows 环境编译、测试匹配的 x64 用户态驱动。软件包中的 MFT 安装脚本不更换显卡驱动。
 
-应用看到一张 [NV12 纹理](https://learn.microsoft.com/en-us/windows/win32/api/dxgiformat/ne-dxgiformat-dxgi_format)，内部用 R8 亮度平面和 RG8 色度平面实现。支持单层、单采样、非共享 2D 纹理。此路径仍会在宿主和来宾间传输帧。纹理数组、P010、受保护内容和 [D3D11 视频解码接口](https://learn.microsoft.com/en-us/windows/win32/medfound/supporting-direct3d-11-video-decoding-in-media-foundation) 留待后续开发。
+应用看到一张 [NV12 纹理](https://learn.microsoft.com/en-us/windows/win32/api/dxgiformat/ne-dxgiformat-dxgi_format)，内部用 R8 亮度平面和 RG8 色度平面实现。支持单层、单采样、非共享 2D 纹理。此路径仍会在宿主和来宾间传输帧。纹理数组、P010、受保护内容不在该补丁的范围内。[后续的 D3D11VA 实验](d3d11va/) 另行实现了解码输出数组和 H.264 视频接口。
 
 在安装了对应实验驱动的虚拟机里，把 `nv12.exe`、`textures.exe`、`avc.mp4`、`ten.mp4` 和 `windows/compare.cmd` 放在一个新目录中。前两条命令分别测试微软软件实现和显式拆开的两张硬件纹理。环境变量仅作用于这个命令窗口及子进程。
 
