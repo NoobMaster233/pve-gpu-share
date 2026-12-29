@@ -1,5 +1,5 @@
 [Unit]
-Description=Experimental Windows D3D11 H.264 decode worker
+Description=Experimental Windows D3D11 H.264 and HEVC decode worker
 After=n6000-win-mf.service
 BindsTo=n6000-win-mf.service
 JoinsNamespaceOf=n6000-win-mf.service

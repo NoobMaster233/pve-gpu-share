@@ -1,4 +1,4 @@
-// Probe NV12 luma and chroma through two shader views. DepthPitch is not
+// Probe NV12 and P010 luma and chroma through two shader views. DepthPitch is not
 // the allocation size of a 2D texture. Only map the packed RGBA result.
 #include <windows.h>
 #include <d3d11.h>
@@ -33,18 +33,24 @@ float4 ps(Out i):SV_Target {
   return float4(Y.SampleLevel(nearest,i.uv,0),UV.SampleLevel(nearest,i.uv,0),1);
 }
 )";
-static int check(ID3D11Device *d, ID3D11DeviceContext *c, UINT w, UINT h, bool split) {
-    const DXGI_FORMAT fmt = DXGI_FORMAT_NV12;
+static int check(ID3D11Device *d, ID3D11DeviceContext *c, UINT w, UINT h, bool split, bool ten) {
+    const DXGI_FORMAT fmt = ten ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
     UINT supports = 0;
     HRESULT support = d->CheckFormatSupport(fmt, &supports);
     printf("format=%d size=%ux%u support=%08lx mask=%08x\n", fmt, w, h, support, supports);
-    const UINT pitch = (w + 16);
+    const UINT pitch = (w + 16) * (ten ? 2 : 1);
     std::vector<BYTE> mem(pitch * (h + h / 2), 0);
     for (UINT y = 0; y < h + h / 2; y++)
         for (UINT x = 0; x < w; x++) {
             BYTE val = (y < h) ? (17 + x * 3 + y * 13) % 220 + 16
                                : (x % 2 ? 159 : 31) + (x / 2 + y * 7) % 60;
-            mem[pitch * y + x] = val;
+            if (ten) {
+                // Pick a 10-bit value that rounds back to val on the RGBA8 target.
+                const UINT16 code = UINT16(((UINT(val) * 1024 + 127) / 255) << 6);
+                memcpy(mem.data() + pitch * y + x * 2, &code, 2);
+            } else {
+                mem[pitch * y + x] = val;
+            }
         }
     D3D11_TEXTURE2D_DESC desc = {
         w, h, 1, 1, fmt, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0};
@@ -57,9 +63,9 @@ static int check(ID3D11Device *d, ID3D11DeviceContext *c, UINT w, UINT h, bool s
     s.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
     s.Texture2D.MipLevels = 1;
     ComPtr<ID3D11ShaderResourceView> luma, chroma;
-    s.Format = DXGI_FORMAT_R8_UNORM;
+    s.Format = ten ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
     TRY(d->CreateShaderResourceView(video.Get(), &s, &luma));
-    s.Format = DXGI_FORMAT_R8G8_UNORM;
+    s.Format = ten ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
     if (split) {
         desc.Format = s.Format;
         desc.Width = w / 2;
@@ -130,6 +136,11 @@ static int check(ID3D11Device *d, ID3D11DeviceContext *c, UINT w, UINT h, bool s
         for (UINT x = 0; x < w; x++) {
             BYTE *pix = (BYTE *)map.pData + y * map.RowPitch + x * 4;
             auto value = [&](UINT col, UINT row) {
+                if (ten) {
+                    UINT16 code;
+                    memcpy(&code, mem.data() + row * pitch + col * 2, 2);
+                    return int((UINT(code) * 255 + 32767) / 65535);
+                }
                 BYTE b = mem[row * pitch + col];
                 return int(b);
             };
@@ -154,14 +165,15 @@ static int check(ID3D11Device *d, ID3D11DeviceContext *c, UINT w, UINT h, bool s
             return false;                                                                          \
         }                                                                                          \
     } while (0)
-static bool probe(ID3D11Device *d, ID3D11DeviceContext *c, unsigned w, unsigned h) {
-    const unsigned pitch = w + 64, rows = h + h / 2;
+static bool probe(ID3D11Device *d, ID3D11DeviceContext *c, unsigned w, unsigned h, bool ten) {
+    const unsigned step = ten ? 2 : 1, row = w * step;
+    const unsigned pitch = row + 64, rows = h + h / 2;
     std::vector<unsigned char> src(pitch * rows), expected(pitch * rows);
     for (unsigned y = 0; y < rows; ++y)
-        for (unsigned x = 0; x < w; ++x)
+        for (unsigned x = 0; x < row; ++x)
             src[y * pitch + x] = (x * 3 + 17 * y + 1) % 251;
     D3D11_TEXTURE2D_DESC desc = {
-        w, h, 1, 1, DXGI_FORMAT_NV12, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE,
+        w, h, 1, 1, ten ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE,
         0, 0};
     ComPtr<ID3D11Texture2D> a, b, stage;
     TRY(d->CreateTexture2D(&desc, nullptr, &a));
@@ -174,10 +186,10 @@ static bool probe(ID3D11Device *d, ID3D11DeviceContext *c, unsigned w, unsigned 
     auto verify = [&](const char *op) {
         c->CopyResource(stage.Get(), b.Get());
         TRY(c->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &m));
-        bool ok = m.RowPitch >= w && (size_t)m.DepthPitch >= size_t(m.RowPitch) * rows;
+        bool ok = m.RowPitch >= row && (size_t)m.DepthPitch >= size_t(m.RowPitch) * rows;
         for (unsigned i = 0; i < rows && ok; i++)
             if (memcmp((BYTE *)m.pData + size_t(m.RowPitch) * i,
-                       expected.data() + size_t(pitch) * i, w)) {
+                       expected.data() + size_t(pitch) * i, row)) {
                 ok = false;
                 printf("%s mismatch row %u\n", op, i);
             }
@@ -194,27 +206,27 @@ static bool probe(ID3D11Device *d, ID3D11DeviceContext *c, unsigned w, unsigned 
     c->CopySubresourceRegion(b.Get(), 0, 18, 14, 0, a.Get(), 0, &box);
     for (unsigned i = 0; i < 30; i++) {
         unsigned from = i < 20 ? 8 + i : h + 4 + i - 20, to = i < 20 ? 14 + i : h + 7 + i - 20;
-        memcpy(&expected[to * pitch + 18], &src[from * pitch + 6], 30);
+        memcpy(&expected[to * pitch + 18 * step], &src[from * pitch + 6 * step], 30 * step);
     }
     if (!verify("region-copy"))
         return false;
-    std::vector<unsigned char> patch(48 * 30, 127);
-    std::fill(patch.begin() + 48 * 20, patch.end(), 57);
-    c->UpdateSubresource(b.Get(), 0, &box, patch.data(), 48, 0);
+    std::vector<unsigned char> patch(96 * 30, 127);
+    std::fill(patch.begin() + 96 * 20, patch.end(), 57);
+    c->UpdateSubresource(b.Get(), 0, &box, patch.data(), 96, 0);
     for (unsigned i = 0; i < 30; i++) {
         unsigned to = i < 20 ? 8 + i : h + 4 + i - 20;
-        memcpy(&expected[to * pitch + 6], &patch[48 * i], 30);
+        memcpy(&expected[to * pitch + 6 * step], &patch[96 * i], 30 * step);
     }
     if (!verify("region-update"))
         return false;
     TRY(c->Map(stage.Get(), 0, D3D11_MAP_READ_WRITE, 0, &m));
-    if (m.RowPitch < w || (size_t)m.DepthPitch < size_t(m.RowPitch) * rows) {
+    if (m.RowPitch < row || (size_t)m.DepthPitch < size_t(m.RowPitch) * rows) {
         c->Unmap(stage.Get(), 0);
         return false;
     }
     for (unsigned i = 0; i < rows; i++) {
-        ((BYTE *)m.pData)[size_t(m.RowPitch) * i + w - 1] ^= 0x53;
-        expected[pitch * i + w - 1] ^= 0x53;
+        ((BYTE *)m.pData)[size_t(m.RowPitch) * i + row - 1] ^= 0x53;
+        expected[pitch * i + row - 1] ^= 0x53;
     }
     c->Unmap(stage.Get(), 0);
     c->CopyResource(b.Get(), stage.Get());
@@ -225,16 +237,22 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     if (argc != 2) {
-        puts("usage: nv12.exe split|warp|native");
+        puts("usage: nv12.exe split|warp|native|p010");
         return 2;
     }
     const char *mode = argv[1];
     bool warp = !strcmp(mode, "warp");
     bool split = !strcmp(mode, "split");
-    if (!warp && !split && strcmp(mode, "native"))
+    bool ten = !strcmp(mode, "p010");
+    if (!warp && !split && !ten && strcmp(mode, "native"))
         return 2;
     if (!warp && !split) {
         char enabled[2] = {};
+        if (ten && (GetEnvironmentVariableA("D3D10UMD_YTTRIUM_HEVC", enabled, 2) != 1 ||
+                    enabled[0] != '1')) {
+            puts("p010 requires D3D10UMD_YTTRIUM_HEVC=1");
+            return 2;
+        }
         if (GetEnvironmentVariableA("D3D10UMD_YTTRIUM_NV12", enabled, 2) != 1 ||
             enabled[0] != '1') {
             puts("native requires the patched driver and D3D10UMD_YTTRIUM_NV12=1");
@@ -260,7 +278,7 @@ int main(int argc, char **argv) {
     printf("level=%04x video=%08lx profiles=%u\n", level, hr,
            vid ? vid->GetVideoDecoderProfileCount() : 0u);
     for (const auto &wh : {std::pair<UINT, UINT>{640, 360}, {1280, 720}, {1920, 1080}}) {
-        if (check(device.Get(), ctx.Get(), wh.first, wh.second, split))
+        if (check(device.Get(), ctx.Get(), wh.first, wh.second, split, ten))
             return 1;
         if (FAILED(device->GetDeviceRemovedReason()))
             return 4;
@@ -268,7 +286,7 @@ int main(int argc, char **argv) {
     if (warp || split)
         return 0;
     for (const auto &wh : {std::pair<UINT, UINT>{318, 178}, {1280, 720}, {1920, 1080}}) {
-        if (!probe(device.Get(), ctx.Get(), wh.first, wh.second))
+        if (!probe(device.Get(), ctx.Get(), wh.first, wh.second, ten))
             return 5;
     }
     return 0;

@@ -9,7 +9,7 @@ Windows 应用可通过 [Media Foundation](https://learn.microsoft.com/en-us/win
 | D3D11 纹理 | 默认 BGRA。实测 x64 用户态驱动补丁另支持 NV12，可省去两次色彩转换 |
 | 只接受 D3D11VA、DXVA2 或 Intel QSV 的应用 | 这条媒体路径不提供这些接口。实测 D3D11 视频设备查询返回 `E_NOINTERFACE`，解码配置为 0 |
 
-另外提供独立的 [H.264 D3D11VA 驱动实验](d3d11va/)。它增加一项硬件解码配置，需额外部署配套服务和 x64 用户态驱动。仅安装本页组件时仍按上表工作。
+另外提供独立的 [H.264 / HEVC D3D11VA 驱动实验](d3d11va/)。它提供 H.264、HEVC Main 和 Main10 解码配置，需额外部署配套服务和 x64 用户态驱动。仅安装本页组件时仍按上表工作。
 
 ## 构建
 

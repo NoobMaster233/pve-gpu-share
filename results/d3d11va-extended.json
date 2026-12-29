@@ -1,0 +1,92 @@
+[
+  {
+    "clip": "he",
+    "size": "320x192",
+    "frames": 12,
+    "sha256": "040befe016b313444092494bc0d5a8fec3fe8dcca7e1014016e0a1c50476dbb0",
+    "video_ns": 707544,
+    "codec": "HEVC8",
+    "format": "nv12"
+  },
+  {
+    "clip": "ten",
+    "size": "640x360",
+    "frames": 32,
+    "sha256": "06dc6b42d6ef629c6db7114687d08baa0606ce011d20fafa9efb637954190604",
+    "video_ns": 5984136,
+    "codec": "HEVC10",
+    "format": "p010le"
+  },
+  {
+    "clip": "hdb",
+    "size": "1280x720",
+    "frames": 96,
+    "sha256": "b708e1753ed2402ae20b3560ee82a2975714fabdabae2436bc2b238cdc4da9b6",
+    "video_ns": 64540008,
+    "codec": "HEVC8",
+    "format": "nv12"
+  },
+  {
+    "clip": "hds",
+    "size": "854x478",
+    "frames": 48,
+    "sha256": "9715e60843ebab98bd1d03454b1af5a7c8f6e54b96348c3a505e5708d06fa4e5",
+    "video_ns": 15233904,
+    "codec": "HEVC10",
+    "format": "p010le"
+  },
+  {
+    "clip": "full",
+    "size": "1920x1080",
+    "frames": 48,
+    "sha256": "08bb7543ecc857f3c0f0cf909849354083c99cadb9c0e26d9d6ba81bda6f15d9",
+    "video_ns": 76354128,
+    "codec": "HEVC10",
+    "format": "p010le"
+  },
+  {
+    "clip": "avc4",
+    "size": "3840x2160",
+    "frames": 16,
+    "sha256": "86124c4b0f66e3eeba724b4dcd1a78db2f8c5c769498f81350066a96225a3d6e",
+    "video_ns": 127669176,
+    "codec": "AVC",
+    "format": "nv12"
+  },
+  {
+    "clip": "uhd",
+    "size": "3840x2160",
+    "frames": 16,
+    "sha256": "154832b3d44caf926ac591b587936301fdc71b26281017f5780616711ee0b488",
+    "video_ns": 85933368,
+    "codec": "HEVC10",
+    "format": "p010le"
+  },
+  {
+    "clip": "movie",
+    "size": "1920x1080",
+    "frames": 240,
+    "sha256": "9bf65723547325cc25b43c3f269babaf00352566da78f574ddfa7ac760034adc",
+    "video_ns": 367853976,
+    "codec": "HEVC10",
+    "format": "p010le"
+  },
+  {
+    "clip": "medium",
+    "size": "1280x720",
+    "frames": 240,
+    "sha256": "766b39f202ea05bd193ab812dbd098092dda8bf199ac04da8cf898766e3f6df3",
+    "video_ns": 166422600,
+    "codec": "HEVC10",
+    "format": "p010le"
+  },
+  {
+    "clip": "movie8",
+    "size": "1920x1080",
+    "frames": 240,
+    "sha256": "7dbe854388a254ad96596b7c1197245b5125aa8c87a8ad2e9fc216e0e9c0aa4f",
+    "video_ns": 350624088,
+    "codec": "HEVC8",
+    "format": "nv12"
+  }
+]

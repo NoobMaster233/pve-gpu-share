@@ -1,0 +1,82 @@
+{
+  "mpv": [
+    {
+      "clip": "medium",
+      "size": "1280x720",
+      "format": "p010",
+      "decoded": 240,
+      "video_ns": 183040920,
+      "decoder_drops": 0,
+      "vo_drops": 11
+    },
+    {
+      "clip": "movie8",
+      "size": "1920x1080",
+      "format": "nv12",
+      "decoded": 240,
+      "video_ns": 403574544,
+      "decoder_drops": 0,
+      "vo_drops": 32
+    },
+    {
+      "clip": "movie",
+      "size": "1920x1080",
+      "format": "p010",
+      "decoded": 240,
+      "video_ns": 437492664,
+      "decoder_drops": 0,
+      "vo_drops": 28
+    },
+    {
+      "clip": "uhd",
+      "size": "3840x2160",
+      "format": "p010",
+      "decoded": 16,
+      "video_ns": 111049200,
+      "decoder_drops": 0,
+      "vo_drops": 7
+    }
+  ],
+  "mpv_fast_window": [
+    {
+      "clip": "movie",
+      "size": "1920x1080",
+      "format": "p010",
+      "decoded": 240,
+      "video_ns": 404302032,
+      "decoder_drops": 0,
+      "vo_drops": 10
+    },
+    {
+      "clip": "medium",
+      "size": "1280x720",
+      "format": "p010",
+      "decoded": 240,
+      "video_ns": 170707608,
+      "decoder_drops": 0,
+      "vo_drops": 2
+    }
+  ],
+  "edge_95_default": {
+    "clip": "long",
+    "state": "PIPELINE_ERROR_DECODE: VDA Error 4",
+    "decoded": 12,
+    "video_ns": 28089864,
+    "browser_total": 9,
+    "browser_dropped": 5,
+    "present_callbacks": 2,
+    "distinct_canvas_samples": 1,
+    "elapsed_ms": 466.6
+  },
+  "edge_95_overlays_off": {
+    "clip": "long",
+    "state": "ended",
+    "decoded": 240,
+    "video_ns": 385322328,
+    "browser_total": 240,
+    "browser_dropped": 67,
+    "present_callbacks": 161,
+    "distinct_canvas_samples": 17,
+    "elapsed_ms": 11419.5
+  }
+}

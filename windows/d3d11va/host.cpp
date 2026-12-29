@@ -1,4 +1,4 @@
-// One unprivileged process per H.264 VLD session. stdin/stdout are the private TAP socket.
+// One unprivileged process per D3D11 VLD session. stdin/stdout are the private TAP socket.
 #include <va/va.h>
 #include <va/va_drm.h>
 #include <sys/socket.h>
@@ -12,20 +12,20 @@
 #include <vector>
 #include <algorithm>
 
-#define REQ(v)                                                                                    \
-    do {                                                                                          \
-        if (!(v)) {                                                                               \
-            fprintf(stderr, "rejected at %d: %s\n", __LINE__, #v);                                \
-            return 1;                                                                             \
-        }                                                                                         \
+#define REQ(v)                                                                                     \
+    do {                                                                                           \
+        if (!(v)) {                                                                                \
+            fprintf(stderr, "rejected at %d: %s\n", __LINE__, #v);                                 \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
-#define VA(v)                                                                                     \
-    do {                                                                                          \
-        auto rc = (v);                                                                            \
-        if (rc != VA_STATUS_SUCCESS) {                                                            \
-            fprintf(stderr, "VA error line %d: %s\n", __LINE__, vaErrorStr(rc));                  \
-            return 1;                                                                             \
-        }                                                                                         \
+#define VA(v)                                                                                      \
+    do {                                                                                           \
+        auto rc = (v);                                                                             \
+        if (rc != VA_STATUS_SUCCESS) {                                                             \
+            fprintf(stderr, "VA error line %d: %s\n", __LINE__, vaErrorStr(rc));                   \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 static bool transfer(void *buf, size_t n, bool tx = false) {
     auto *p = (uint8_t *)buf;
@@ -73,8 +73,8 @@ static bool picture(const uint8_t *p, VAPictureParameterBufferH264 &v, const VAS
             return false;
         r.picture_id = surfaces[index];
         r.frame_idx = word(176 + 2 * i);
-        r.flags = (id & 128) ? VA_PICTURE_H264_LONG_TERM_REFERENCE
-                             : VA_PICTURE_H264_SHORT_TERM_REFERENCE;
+        r.flags =
+            (id & 128) ? VA_PICTURE_H264_LONG_TERM_REFERENCE : VA_PICTURE_H264_SHORT_TERM_REFERENCE;
         r.TopFieldOrderCnt = value<int32_t>(p + 40 + i * 8);
         r.BottomFieldOrderCnt = value<int32_t>(p + 44 + i * 8);
     }
@@ -127,6 +127,14 @@ static long long ticks(int fd) {
     fclose(f);
     return n;
 }
+#include "hevc.h"
+#include <time.h>
+static long long now_us() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+}
+
 int main() {
     timeval tv = {10, 0};
     setsockopt(0, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
@@ -141,38 +149,81 @@ int main() {
                               {VAConfigAttribDecSliceMode, VA_DEC_SLICE_MODE_BASE}};
     VAConfigID config;
     VA(vaCreateConfig(d, VAProfileH264High, VAEntrypointVLD, attr, 2, &config));
+    // Retain the original AVC1 greeting for existing guests. The first frame
+    // selects the codec for the entire connection.
+    constexpr uint32_t hevc8 = 0x38435648, hevc10 = 0x41435648;
     uint32_t hello = 0x31435641;
     REQ(transfer(&hello, sizeof hello, true));
-    VASurfaceID refs[32];
+    VASurfaceID refs[32] = {};
     bool ready[32] = {};
     VAContextID ctx = VA_INVALID_ID;
-    uint32_t header[8], w = 0, h = 0, frames = 0;
+    uint32_t header[8], w = 0, h = 0, frames = 0, mode = 0, coded_w = 0, coded_h = 0;
+    const char *name = "AVC";
+    long long decode_us = 0, download_us = 0, send_us = 0;
+    std::vector<uint8_t> frame;
     // Idle playback can be paused indefinitely. The read timeout only applies
     // once the next frame starts. Service-level limits bound concurrent users.
     pollfd input{0, POLLIN, 0};
     while (poll(&input, 1, -1) > 0 && transfer(header, sizeof header)) {
-        REQ(header[0] == 0x31435641);
+        const bool hv = header[0] != hello;
+        const bool ten = header[0] == hevc10;
+        REQ(!hv || ten || header[0] == hevc8);
         if (!frames) {
+            mode = header[0];
             w = header[1];
             h = header[2];
-            REQ(w >= 32 && h >= 32 && w <= 1920 && h <= 1088 && !(w % 16) && !(h % 16));
-            VA(vaCreateSurfaces(d, VA_RT_FORMAT_YUV420, w, h, refs, 32, nullptr, 0));
-            VA(vaCreateContext(d, config, w, h, VA_PROGRESSIVE, refs, 32, &ctx));
+            REQ(w >= 32 && h >= 32 && w <= 3840 && h <= 2176 && !(w % 16) && !(h % 16));
+            if (hv) {
+                name = ten ? "HEVC10" : "HEVC8";
+                VA(vaDestroyConfig(d, config));
+                attr[0].value = ten ? VA_RT_FORMAT_YUV420_10 : VA_RT_FORMAT_YUV420;
+                attr[1].value = VA_DEC_SLICE_MODE_NORMAL;
+                VA(vaCreateConfig(d, ten ? VAProfileHEVCMain10 : VAProfileHEVCMain, VAEntrypointVLD,
+                                  attr, 2, &config));
+            }
         }
         unsigned layer = header[3], pn = header[4], qn = header[5], sn = header[6], bn = header[7];
-        REQ(header[1] == w && header[2] == h && layer < 32);
-        REQ(pn == 1040 && qn == 224 && sn >= 10 && sn <= 65536 && !(sn % 10) && bn > 4 &&
-            bn <= (4u << 20));
+        REQ(header[0] == mode && header[1] == w && header[2] == h && layer < 32);
+        REQ(hv ? (pn == 232 && (!qn || qn == 1000)) : (pn == 1040 && qn == 224));
+        REQ(sn >= 10 && sn <= 65536 && !(sn % 10) && bn > 4 && bn <= (4u << 20));
         std::vector<uint8_t> packet(pn + qn + sn + bn);
         REQ(transfer(packet.data(), packet.size()));
         uint8_t *p = packet.data(), *q = p + pn, *s = q + qn, *bs = s + sn;
+        auto t0 = now_us();
+        // Allocate only layers referenced by the client. A full 32-layer UHD
+        // P010 array would exhaust the service memory limit.
+        if (!ready[layer]) {
+            VASurfaceAttrib pixel{};
+            pixel.type = VASurfaceAttribPixelFormat;
+            pixel.flags = VA_SURFACE_ATTRIB_SETTABLE;
+            pixel.value.type = VAGenericValueTypeInteger;
+            pixel.value.value.i = ten ? VA_FOURCC_P010 : VA_FOURCC_NV12;
+            VA(vaCreateSurfaces(d, attr[0].value, w, h, refs + layer, 1, &pixel, 1));
+        }
+        hevc::Frame frame_h;
         VAPictureParameterBufferH264 pic = {};
-        REQ(picture(p, pic, refs, ready, layer, w, h));
         VAIQMatrixBufferH264 iq = {};
-        for (int i = 0; i < 6; i++)
-            matrix(iq.ScalingList4x4[i], q + 16 * i, 4);
-        for (int i = 0; i < 2; i++)
-            matrix(iq.ScalingList8x8[i], q + 96 + 64 * i, 8);
+        unsigned width = w, height = h;
+        if (hv) {
+            REQ(hevc::picture(frame_h, p, refs, ready, layer, w, h, ten));
+            REQ(!!qn == frame_h.pic.pic_fields.bits.scaling_list_enabled_flag);
+            if (qn)
+                hevc::scaling(frame_h.iq, q);
+            width = frame_h.pic.pic_width_in_luma_samples;
+            height = frame_h.pic.pic_height_in_luma_samples;
+        } else {
+            REQ(picture(p, pic, refs, ready, layer, w, h));
+            for (int i = 0; i < 6; i++)
+                matrix(iq.ScalingList4x4[i], q + 16 * i, 4);
+            for (int i = 0; i < 2; i++)
+                matrix(iq.ScalingList8x8[i], q + 96 + 64 * i, 8);
+        }
+        if (!frames) {
+            coded_w = width;
+            coded_h = height;
+            VA(vaCreateContext(d, config, width, height, VA_PROGRESSIVE, nullptr, 0, &ctx));
+        }
+        REQ(width == coded_w && height == coded_h);
         std::vector<VASliceParameterBufferBase> slices(sn / 10);
         uint32_t last = 0;
         for (unsigned i = 0; i < slices.size(); i++) {
@@ -181,53 +232,80 @@ int main() {
                 len <= bn - off);
             last = off + len;
             auto *ptr = bs + off;
-            REQ(ptr[0] == 0 && ptr[1] == 0 && ptr[2] == 1 &&
-                ((ptr[3] & 31) == 1 || (ptr[3] & 31) == 5));
-            slices[i] = {len - 3, off + 3, VA_SLICE_DATA_FLAG_ALL};
+            REQ(ptr[0] == 0 && ptr[1] == 0 && ptr[2] == 1);
+            if (hv) {
+                REQ(hevc::slice(frame_h, bs, off + 3, len - 3, i + 1 == slices.size()));
+            } else {
+                REQ((ptr[3] & 31) == 1 || (ptr[3] & 31) == 5);
+                slices[i] = {len - 3, off + 3, VA_SLICE_DATA_FLAG_ALL};
+            }
         }
         VABufferID ids[4];
-        VA(vaCreateBuffer(d, ctx, VAPictureParameterBufferType, sizeof pic, 1, &pic, ids));
-        VA(vaCreateBuffer(d, ctx, VAIQMatrixBufferType, sizeof iq, 1, &iq, ids + 1));
-        VA(vaCreateBuffer(d, ctx, VASliceParameterBufferType, sizeof(slices[0]), slices.size(),
-                          slices.data(), ids + 2));
-        VA(vaCreateBuffer(d, ctx, VASliceDataBufferType, bn, 1, bs, ids + 3));
+        unsigned used = 0;
+        auto add = [&](VABufferType type, unsigned size, unsigned count, void *data) {
+            return vaCreateBuffer(d, ctx, type, size, count, data, &ids[used++]);
+        };
+        if (hv) {
+            VA(add(VAPictureParameterBufferType, sizeof frame_h.pic, 1, &frame_h.pic));
+            if (qn)
+                VA(add(VAIQMatrixBufferType, sizeof frame_h.iq, 1, &frame_h.iq));
+            VA(add(VASliceParameterBufferType, sizeof(hevc::Slice), frame_h.slices.size(),
+                   frame_h.slices.data()));
+        } else {
+            VA(add(VAPictureParameterBufferType, sizeof pic, 1, &pic));
+            VA(add(VAIQMatrixBufferType, sizeof iq, 1, &iq));
+            VA(add(VASliceParameterBufferType, sizeof(slices[0]), slices.size(), slices.data()));
+        }
+        VA(add(VASliceDataBufferType, bn, 1, bs));
         auto surface = refs[layer];
         VA(vaBeginPicture(d, ctx, surface));
-        VA(vaRenderPicture(d, ctx, ids, 4));
+        VA(vaRenderPicture(d, ctx, ids, used));
         VA(vaEndPicture(d, ctx));
-        for (auto id : ids)
-            vaDestroyBuffer(d, id);
+        while (used)
+            vaDestroyBuffer(d, ids[--used]);
         VA(vaSyncSurface(d, surface));
+        auto t1 = now_us();
         ready[layer] = true;
         VAImage image;
         VA(vaDeriveImage(d, surface, &image));
-        REQ(image.format.fourcc == VA_FOURCC_NV12 && image.num_planes == 2);
+        REQ(image.format.fourcc == (ten ? VA_FOURCC_P010 : VA_FOURCC_NV12) &&
+            image.num_planes == 2);
         uint8_t *ptr = nullptr;
         VA(vaMapBuffer(d, image.buf, (void **)&ptr));
-        uint32_t bytes = w * h * 3 / 2;
-        std::vector<uint8_t> frame(bytes);
-        for (unsigned k = 0; k < 2; k++) {
-            unsigned lines = h >> k;
-            REQ(image.pitches[k] >= w &&
-                image.offsets[k] + uint64_t(image.pitches[k]) * (lines - 1) + w <=
+        unsigned pitch = w * (ten ? 2 : 1);
+        uint32_t bytes = pitch * h * 3 / 2;
+        // Never ship uninitialized padding outside the coded picture.
+        frame.resize(bytes);
+        for (unsigned k = 0; k < 2; ++k) {
+            unsigned lines = height >> k, row = width * (ten ? 2 : 1);
+            REQ(image.pitches[k] >= row &&
+                image.offsets[k] + uint64_t(image.pitches[k]) * (lines - 1) + row <=
                     image.data_size);
-            for (unsigned j = 0; j < lines; j++)
-                memcpy(frame.data() + k * w * h + j * w,
-                       ptr + image.offsets[k] + j * image.pitches[k], w);
+            for (unsigned j = 0; j < lines; ++j)
+                memcpy(frame.data() + k * pitch * h + j * pitch,
+                       ptr + image.offsets[k] + j * image.pitches[k], row);
         }
         VA(vaUnmapBuffer(d, image.buf));
         VA(vaDestroyImage(d, image.image_id));
+        auto t2 = now_us();
         REQ(transfer(&bytes, 4, true) && transfer(frame.data(), bytes, true));
+        decode_us += t1 - t0;
+        download_us += t2 - t1;
+        send_us += now_us() - t2;
         ++frames;
         if (frames == 1)
-            fprintf(stderr, "DXVA-AVC first %ux%u layer=%u slices=%u bytes=%u\n", w, h, layer,
+            fprintf(stderr, "DXVA-%s first %ux%u layer=%u slices=%u bytes=%u\n", name, w, h, layer,
                     sn / 10, bn);
     }
-    fprintf(stderr, "DXVA-AVC close %ux%u frames=%u drm-engine-video=%lld ns\n", w, h, frames,
+    fprintf(stderr, "DXVA-%s close %ux%u frames=%u drm-engine-video=%lld ns\n", name, w, h, frames,
             ticks(fd));
     if (frames) {
+        fprintf(stderr, "DXVA-%s mean_us prepare_decode=%lld download=%lld send=%lld\n", name,
+                decode_us / frames, download_us / frames, send_us / frames);
         vaDestroyContext(d, ctx);
-        vaDestroySurfaces(d, refs, 32);
+        for (unsigned i = 0; i < 32; ++i)
+            if (ready[i])
+                vaDestroySurfaces(d, refs + i, 1);
     }
     vaDestroyConfig(d, config);
     vaTerminate(d);
