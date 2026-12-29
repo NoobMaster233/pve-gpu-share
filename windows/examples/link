@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+unit=n6000-win-mf.service
+case "$1" in
+start)
+    if systemctl is-active --quiet "$unit"; then echo "unit already active" >&2; exit 1; fi
+    trap 'systemctl stop "$unit"' ERR
+    test -d /sys/class/net/n6media
+    systemctl start "$unit"
+    pid=$(systemctl show "$unit" -p MainPID --value)
+    test "$pid" -gt 1
+    test "$(readlink /proc/$pid/ns/net)" != "$(readlink /proc/1/ns/net)"
+    ip link set dev n6media netns "$pid"
+    nsenter -t "$pid" -n ip address add 169.254.42.1/16 dev n6media
+    nsenter -t "$pid" -n ip link set n6media up
+    ;;
+stop) systemctl stop "$unit";;
+*) exit 1;;
+esac

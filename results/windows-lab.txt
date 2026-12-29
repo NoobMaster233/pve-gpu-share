@@ -1,0 +1,90 @@
+BEGIN
+start nv  0:19:45.02
+DXGI format requested=NV12
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first nv 0  0:19:46.19
+DXGI format requested=NV12
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second nv 0  0:19:47.28
+start bg  0:19:47.29
+DXGI format requested=BGRA
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first bg 0  0:19:48.76
+DXGI format requested=BGRA
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second bg 0  0:19:50.17
+start bg  0:19:50.18
+DXGI format requested=BGRA
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first bg 0  0:19:51.86
+DXGI format requested=BGRA
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second bg 0  0:19:53.32
+start nv  0:19:53.33
+DXGI format requested=NV12
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first nv 0  0:19:54.48
+DXGI format requested=NV12
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second nv 0  0:19:55.59
+start nv  0:19:55.61
+DXGI format requested=NV12
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first nv 0  0:19:56.86
+DXGI format requested=NV12
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second nv 0  0:19:57.96
+start bg  0:19:57.97
+DXGI format requested=BGRA
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first bg 0  0:19:59.46
+DXGI format requested=BGRA
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second bg 0  0:20:01.23
+start bg  0:20:01.24
+DXGI format requested=BGRA
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first bg 0  0:20:02.79
+DXGI format requested=BGRA
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second bg 0  0:20:04.41
+start nv  0:20:04.43
+DXGI format requested=NV12
+selected N6000 VA-API HEVC Decoder
+selected N6000 VA-API H.264 Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+first nv 0  0:20:05.57
+DXGI format requested=NV12
+selected N6000 VA-API H.264 Decoder
+selected N6000 VA-API HEVC Encoder
+1280x720 compressed=48 verified D3D11 textures=48 packets=48
+second nv 0  0:20:06.68
+END

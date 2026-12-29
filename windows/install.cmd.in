@@ -1,0 +1,24 @@
+@echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
+if /i not "%PROCESSOR_ARCHITECTURE%"=="AMD64" exit /b 1
+set "x64=%ProgramFiles%\N6000 Media"
+set "x86=%ProgramFiles(x86)%\N6000 Media"
+if exist "%x64%\n6media.dll" exit /b 8
+if exist "%x86%\n6media32.dll" exit /b 8
+certutil -hashfile n6media.dll SHA256 | findstr /i "@HASH64@" || exit /b 2
+certutil -hashfile n6media32.dll SHA256 | findstr /i "@HASH32@" || exit /b 3
+if not exist "%x64%" mkdir "%x64%"
+if not exist "%x86%" mkdir "%x86%"
+copy /y n6media.dll "%x64%\n6media.dll" || exit /b 4
+copy /y n6media32.dll "%x86%\n6media32.dll" || goto :cleanup
+"%SystemRoot%\System32\regsvr32.exe" /s "%x64%\n6media.dll" || goto :cleanup
+"%SystemRoot%\SysWOW64\regsvr32.exe" /s "%x86%\n6media32.dll" || goto :rollback
+echo MF x64 and x86 OK
+exit /b 0
+:rollback
+"%SystemRoot%\System32\regsvr32.exe" /s /u "%x64%\n6media.dll" || exit /b 7
+:cleanup
+del "%x64%\n6media.dll"
+if exist "%x86%\n6media32.dll" del "%x86%\n6media32.dll"
+exit /b 5

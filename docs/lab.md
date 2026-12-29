@@ -26,6 +26,10 @@
 
 本桥实现 H.264、HEVC 和基础缩放所需的部分调用。通过单进程测试后，再按需给应用单独配置驱动。飞牛影视部分版本还会按 PCI 设备筛选显卡，原机为对应服务另做了设备识别适配。系统级替换、相册模型和特定应用适配不在本仓库中。
 
+## Windows 视频
+
+[硬件 MFT 组件](../windows/) 独立安装。基础编解码测试无需改显卡驱动，额外的 NV12 实验需单独编译 Yttrium 用户态驱动。
+
 ## Windows 图形与 HDMI
 
 确认宿主的 Vulkan、virglrenderer 和 virgl-server 支持 [Venus](https://docs.mesa3d.org/drivers/venus.html)。以下为 Windows 测试机的 QEMU 选项组合。用 `qm showcmd` 对照当前配置，合并重复的显示、内存和机器参数。共享内存大小须与来宾内存一致。D-Bus GL 取代常规 VNC 显示后，原 noVNC 控制台可能无法使用。
