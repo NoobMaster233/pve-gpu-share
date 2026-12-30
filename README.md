@@ -1,6 +1,8 @@
-# N6000 核显共享 · PVE
+# PVE GPU Share · 多虚拟机共享核显
 
-让一台 N6000 小主机同时跑两台虚拟机。Windows 用核显渲染游戏，飞牛 OS 用同一颗核显做 HEVC 转码。PVE 保留 i915 和 HDMI 的控制权，两台虚拟机按需共享算力，执行单元没有固定分区。
+让 Windows 在玩游戏时调用 D3D11 硬解视频，同时让飞牛 OS 使用同一颗 Intel 核显转码。PVE 保留 i915 和 HDMI 的控制权。3D 渲染和视频任务由宿主驱动调度，共用核显、内存带宽和功耗预算。
+
+实测平台为 Intel Pentium Silver N6000。移植到其他平台需要核对 Mesa、VirtIO GPU、iHD 和所需编解码格式。[Windows 共享帧实验](windows/d3d11va/shared.md)用 QEMU IVSHMEM 传递解码后的画面，4K Main10 解码到 D3D11 纹理的吞吐从 16.0 提至 40.7 帧/秒。
 
 [看 B 站实录](https://www.bilibili.com/video/BV1KgUVz9EUi/) · [04:46 同跑测试](https://www.bilibili.com/video/BV1KgUVz9EUi/?t=286) · [搭建与验证](docs/lab.md) · [使用边界](SECURITY.md)
 
@@ -8,7 +10,7 @@
 | --- | --- |
 | Windows 图形 | Yttrium → VirtIO GPU / Venus → 宿主 Mesa 和 Intel 核显 |
 | Windows 视频 | [Media Foundation 组件与实测](windows/) → 独立 TAP → 宿主 Intel iHD，支持 H.264 和 HEVC 编解码 |
-| Windows 原生硬解实验 | [D3D11VA H.264 / HEVC Main / Main10](windows/d3d11va/) → Yttrium 用户态驱动实验分支 → 独立 TAP → 宿主 Intel iHD |
+| Windows 原生硬解实验 | [D3D11VA H.264 / HEVC Main / Main10](windows/d3d11va/) → Yttrium 用户态驱动 → 专用 TAP → Intel iHD，可选 IVSHMEM 共享帧 |
 | 飞牛转码 | [VA-API 来宾驱动](media/driver.cpp) → VSOCK → [宿主进程](media/host.cpp) → Intel iHD |
 | 本地显示 | QEMU D-Bus → [DMA-BUF 查看器](display/viewer.c) → Wayland → HDMI |
 

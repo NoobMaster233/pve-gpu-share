@@ -12,7 +12,7 @@ MODES = ("main", "main10", "main", "main10", "main10", "avc", "main10", "main10"
 WIRE = {"avc": "AVC", "main": "HEVC8", "main10": "HEVC10"}
 
 
-def verify(reference, guest, host):
+def verify(reference, guest, host, shared=False):
     refs = [row.split() for row in reference.splitlines() if row.strip()]
     names = tuple(row[0] for row in refs)
     if names not in (CASES, EXTENDED):
@@ -32,6 +32,12 @@ def verify(reference, guest, host):
         raise ValueError("Host error during run")
     if len(counters) != len(refs):
         raise ValueError("Use only the host journal interval for this run")
+    if shared:
+        slots = re.findall(r"DXVA transport=ivshmem slot=([0-3])\b", host)
+        raw = re.findall(r"DXVA raw_tcp_bytes=(\d+) shared_bytes=(\d+)", host)
+        vpp = re.findall(r"DXVA vpp_frames=(\d+)", host)
+        if not (len(slots) == len(refs) == len(raw) == len(vpp)):
+            raise ValueError("Incomplete IVSHMEM agreement or transport counters")
     rows = []
     for (name, size, n, mode, digest), log, counter in zip(refs, runs[2::2], counters):
         w, h = map(int, size.split("x"))
@@ -52,13 +58,26 @@ def verify(reference, guest, host):
         if not re.search(rf"\b{n} frames decoded; 0 decode errors\b", log):
             raise ValueError(f"{name}: FFmpeg count or error")
         rows.append(dict(clip=name, size=size, frames=frames, sha256=digest, video_ns=ticks))
+        if shared:
+            idx = len(rows) - 1
+            if (re.findall(r"ivshmem mapped=(\d+)", log) != ["1"] or
+                    re.findall(r"ivshmem slot=(\d+) accepted=(\d+)", log) != [(slots[idx], "1")]):
+                raise ValueError(f"{name}: guest did not accept host slot")
+            if raw[idx] != ("0", str(frames * bytelen)) or int(vpp[idx]) not in (0, frames):
+                raise ValueError(f"{name}: unexpected transport or VideoProc count")
+            rows[-1].update(raw_tcp_bytes=0, shared_bytes=frames * bytelen,
+                            vpp_frames=int(vpp[idx]))
         if names == EXTENDED:
             rows[-1].update(codec=WIRE[mode], format="p010le" if mode == "main10" else "nv12")
     return rows
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: check.py reference.txt avc-check.log host.log")
-    data = [Path(p).read_text(encoding="utf-8", errors="replace") for p in sys.argv[1:]]
-    print(json.dumps(verify(*data), indent=2))
+    args = sys.argv[1:]
+    shared = args[:1] == ["--shared"]
+    if shared:
+        args = args[1:]
+    if len(args) != 3:
+        sys.exit("usage: check.py [--shared] reference.txt guest.log host.log")
+    data = [Path(p).read_text(encoding="utf-8", errors="replace") for p in args]
+    print(json.dumps(verify(*data, shared=shared), indent=2))

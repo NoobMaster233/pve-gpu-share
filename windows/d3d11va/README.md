@@ -2,17 +2,19 @@
 
 原版 FFmpeg 和 mpv 可以通过 Windows 的 [Direct3D 11 视频解码接口](https://learn.microsoft.com/en-us/windows/win32/medfound/supporting-direct3d-11-video-decoding-in-media-foundation) 调用 PVE 上的 Intel 核显。测试组合为 N6000、iHD 25.2.3、Windows 10 LTSC 2021 x64、Yttrium 和专用 TAP。驱动和服务两端都需要安装，功能默认关闭。
 
+[共享帧可选路径](shared.md) 已支持 IVSHMEM 和宿主 VideoProc 直接写入。下文介绍基础传输、构建和验收。
+
 ## 数据流
 
-1. [来宾用户态驱动](https://github.com/NoobMaster233/virtio-win-mesa/tree/f2a5243d3695e7b0e6c9bcf52cf6d99de1eaffe1/src/gallium/frontends/d3d10umd) 通过 `ppfnRetrieveSubObject` 提供 [D3D11.1 视频功能表](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3d10umddi/ns-d3d10umddi-d3d11_1ddi_videodevicefuncs)。按开关公布 H.264 VLD、HEVC Main 和 Main10。Windows 管理解码器、输出视图、图像参数、切片和压缩数据。HEVC 只在需要缩放列表时提交量化表。
+1. [来宾用户态驱动](https://github.com/NoobMaster233/virtio-win-mesa/tree/cf36dfe8babd2dd280b0530adf7bfc588c0f551e/src/gallium/frontends/d3d10umd) 通过 `ppfnRetrieveSubObject` 提供 [D3D11.1 视频功能表](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3d10umddi/ns-d3d10umddi-d3d11_1ddi_videodevicefuncs)。按开关公布 H.264 VLD、HEVC Main 和 Main10。Windows 管理解码器、输出视图、图像参数、切片和压缩数据。HEVC 只在需要缩放列表时提交量化表。
 2. 每个解码器建立一条连接。[宿主进程](host.cpp) 按需创建参考表面并调用 iHD。H.264 使用短切片。实测本机 iHD 的 HEVC Main 和 Main10 只接受普通切片模式。[HEVC 转换代码](hevc.h) 结合 DXVA 的参考帧集合与切片头，生成 VA-API 所需的长格式切片参数。压缩图像数据交给视频引擎解码。
-3. 宿主将完整的 NV12 或 P010 帧传回。驱动把亮度和色度写入对应的纹理数组层。应用可取回帧做校验，也可交给 D3D11 渲染。两端之间仍存在同步、内存拷贝与传输成本。
+3. 默认经 TCP 传回完整的 NV12 或 P010 帧。启用共享后只发完成通知，驱动从共享区读取。驱动把亮度和色度写入对应的纹理数组层。应用可取回帧做校验，也可交给 D3D11 渲染。两端之间仍存在同步、内存拷贝与传输成本。
 
 适用范围为 x64、逐行、非加密 4:2:0、单帧一次提交，纹理上限为 3840×2176、32 层，单帧压缩数据上限 4 MiB。HEVC 支持 8 位 Main 和 10 位 Main10，暂不接收 tiles、依赖切片、PCM 或长期参考图像。FFmpeg 可能把 1920×1080 的图像放进 1920×1152 的 HEVC 纹理。宿主只读取编码区域，补齐的行列置零。应用仍要处理可见区域裁切。
 
 视频处理器查询返回空能力，驱动不提供视频处理、受保护播放和原生编码接口。硬件编码走 [Media Foundation 组件](../)。按进程启用实验开关，避免影响其他程序。
 
-## 本版实测
+## 基础 TCP 路径实测
 
 - Windows 10 LTSC 2021 x64，4 vCPU、3 GiB 来宾内存，1280×720 无头桌面，FFmpeg 9.1。原有 [8 段 H.264](../../results/d3d11va-avc.json) 共 621 帧。[新增 10 段](../../results/d3d11va-extended.json) 共 988 帧，含 B 帧、多切片、裁切、缩放列表以及 4K H.264 和 HEVC Main10。18 段的原始帧 SHA-256、纹理回传次数、解码器完成数和宿主视频引擎计数全部通过。
 - [D3D11 纹理测试](../nv12.cpp) 的 NV12、P010 各 3,225,600 像素，Y、U、V 和透明度差异均为零。两种格式共 24 个上传、区域拷贝、区域更新和映射读写检查通过。开启和关闭实验功能各呈现 240 帧，三次像素回读各匹配 54,280 个采样点。
@@ -26,7 +28,7 @@
 mpv.com --no-config --no-audio --vo=gpu --gpu-context=d3d11 --hwdec=auto --hwdec-software-fallback=no --profile=fast --scale=bilinear --dscale=bilinear --cscale=bilinear --dither-depth=no --deband=no --interpolation=no --geometry=854x480 movie.mp4
 ```
 
-在扩展测试的 4K Main10 片段中，宿主逐帧准备和解码平均 11.3 ms，回读整理 24.0 ms，发送 38.8 ms。Windows 从提交到接收平均 79.5 ms，包含宿主的上述时间。另花 17.6 ms 写纹理。优先优化完整帧回传和复制。
+在扩展测试的 4K Main10 片段中，宿主逐帧准备和解码平均 11.3 ms，回读整理 24.0 ms，发送 38.8 ms。Windows 从提交到接收平均 79.5 ms，包含宿主的上述时间。另花 17.6 ms 写纹理。参见[共享后同机对照](shared.md)。
 
 ## 早期 H.264 分支的其他测试
 
@@ -61,7 +63,7 @@ Linux 交叉编译实测使用 MinGW-w64 GCC 10.3 POSIX、Meson 1.13.1、Ninja�
 
 ```sh
 git clone https://github.com/NoobMaster233/virtio-win-mesa.git mesa
-git -C mesa switch --detach f2a5243d3695e7b0e6c9bcf52cf6d99de1eaffe1
+git -C mesa switch --detach cf36dfe8babd2dd280b0530adf7bfc588c0f551e
 git -C mesa cherry-pick --no-commit 5c66ad89886345b1a5ba5a23226e14e205b9008e
 ```
 

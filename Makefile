@@ -25,7 +25,7 @@ verify:
 	python3 -B tools/verify.py
 $(OUT)/test-scanout: tests/scanout.c display/scanout.h | $(OUT)
 	$(CC) $(CFLAGS) $(VIEW_CFLAGS) $< $(VIEW_LIBS) $(HARDEN) -o $@
-$(OUT)/test-d3d11va: windows/d3d11va/test-params.cpp windows/d3d11va/host.cpp windows/d3d11va/hevc.h | $(OUT)
+$(OUT)/test-d3d11va: windows/d3d11va/test-params.cpp windows/d3d11va/host.cpp windows/d3d11va/hevc.h windows/d3d11va/shared-frame.h windows/d3d11va/vpp.h | $(OUT)
 	$(CXX) $(CPP) $< -lva -lva-drm $(HARDEN) -o $@
 test: verify $(OUT)/test-wire $(OUT)/test-scanout $(OUT)/test-d3d11va
 	$(OUT)/test-d3d11va

@@ -71,7 +71,44 @@ static void hevc_tests() {
     puts("PASS: HEVC picture, P010, RPS, slice boundaries, escapes, scaling lists");
 }
 
+static void shared_tests() {
+    char file[] = "/tmp/pgs-slot-XXXXXX";
+    int fd = mkstemp(file);
+    assert(fd >= 0);
+    SharedFrame group[4], next;
+    assert(!next.claim(nullptr, 100, 1));
+    assert(!next.claim(file, 100, 1)); // wrong file size
+    assert(!ftruncate(fd, SharedFrame::stride * SharedFrame::slots));
+    assert(!next.claim(file, 0, 1));
+    assert(!next.claim(file, SharedFrame::stride, 1));
+    assert(!next.claim(file, 4096, 0));
+    assert(!fchmod(fd, 0644));
+    assert(!next.claim(file, 4096, 1));
+    assert(!fchmod(fd, 0600));
+    for (unsigned i = 0; i < SharedFrame::slots; ++i) {
+        assert(group[i].claim(file, 4096, i + 1));
+        assert(group[i].index == i);
+        assert(value<uint64_t>(group[i].base) == i + 1);
+        assert(!group[i].pixels()[0]);
+        group[i].pixels()[0] = 99;
+        group[i].publish(19);
+        assert(value<uint32_t>(group[i].base + 8) == 19);
+    }
+    assert(!next.claim(file, 4096, 5));
+    group[2].reset();
+    uint8_t check[4097] = {};
+    assert(pread(fd, check, sizeof check, 2 * SharedFrame::stride) == sizeof check);
+    for (auto byte : check)
+        assert(!byte);
+    assert(next.claim(file, 4096, 5) && next.index == 2);
+    assert(!next.pixels()[0] && group[3].pixels()[0] == 99);
+    close(fd);
+    assert(!unlink(file));
+    puts("PASS: shared frame bounds, slot exclusion, wipe and reuse");
+}
+
 int main() {
+    shared_tests();
     hevc_tests();
     uint8_t p[1040] = {};
     VASurfaceID surfaces[32] = {};

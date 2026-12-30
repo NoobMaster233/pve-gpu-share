@@ -75,3 +75,56 @@ class ExtendedDecodeTests(unittest.TestCase):
             verify(self.ref, self.guest.replace("rx ", "rx 0 ok=0\nrx ", 1), self.host)
         with self.assertRaises(ValueError):
             verify(self.ref, self.guest, self.host+"VA error line 17\n")
+
+    def test_shared_delivery(self):
+        parts = self.guest.split("*** ")
+        entries = self.host.splitlines()
+        for i, row in enumerate(self.rows):
+            slot = i % 4
+            frames = row["frames"]
+            width, height = map(int, entries[i].split()[2].split("x"))
+            size = width * height * 3 // (1 if row["format"] == "p010le" else 2)
+            parts[i+1] = parts[i+1].replace(
+                "\n", f"\nivshmem mapped=1\nivshmem slot={slot} accepted=1\n", 1)
+            vpp = 0 if row["clip"] in ("hdb", "medium") else frames
+            entries[i] = (f"DXVA transport=ivshmem slot={slot}\n{entries[i]}\n"
+                          f"DXVA raw_tcp_bytes=0 shared_bytes={size*frames}\n"
+                          f"DXVA vpp_frames={vpp}")
+        guest = "*** ".join(parts)
+        host = "\n".join(entries)
+        shared = verify(self.ref, guest, host, shared=True)
+        self.assertEqual(sum(r["vpp_frames"] for r in shared), 988 - 96 - 240)
+        for wrong in ["raw_tcp_bytes=0", "shared_bytes=", "vpp_frames=", "transport=ivshmem"]:
+            with self.assertRaises(ValueError):
+                verify(self.ref, guest, host.replace(wrong, "bad", 1), shared=True)
+        for wrong in ["accepted=1", "slot=1", "mapped=1"]:
+            with self.assertRaises(ValueError):
+                verify(self.ref, guest.replace(wrong, "bad", 1), host, shared=True)
+
+
+class SharedResultsTests(unittest.TestCase):
+    def test_shared_totals(self):
+        data = json.loads((Path(__file__).resolve().parents[1] /
+                           "results/d3d11va-shared.json").read_text())
+        rows = data["correctness"]
+        self.assertEqual(len(rows), 18)
+        self.assertEqual(sum(r["frames"] for r in rows), 1609)
+        self.assertEqual(sum(r["shared_bytes"] for r in rows), 5410229760)
+        self.assertEqual(sum(r["raw_tcp_bytes"] for r in rows), 0)
+        for clip in ("hdb", "medium"):
+            row, = (r for r in rows if r["clip"] == clip)
+            self.assertEqual(row["vpp_frames"], row["frames"])
+        for key in ("play", "decode"):
+            self.assertEqual(len(data[key]), 8)
+            for row in data[key]:
+                shared = row["transport"] == "ivshmem-vpp"
+                self.assertEqual(row["frames"], 240)
+                self.assertEqual(row["vpp_frames"], 240 if shared else 0)
+                self.assertEqual(row["raw_tcp_bytes"] == 0, shared)
+                self.assertEqual(row["shared_bytes"] > 0, shared)
+        for row in data["triple"]:
+            self.assertGreater(row["overlap_s"], 0)
+            self.assertEqual(row["all_advanced"], row["intervals"])
+            self.assertEqual(row["windows_decode_frames"], 480)
+            self.assertEqual(row["fnos_transcode_frames"], 480)
+            self.assertGreater(min(row["engine_ns"].values()), 0)

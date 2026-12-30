@@ -128,6 +128,8 @@ static long long ticks(int fd) {
     return n;
 }
 #include "hevc.h"
+#include "shared-frame.h"
+#include "vpp.h"
 #include <time.h>
 static long long now_us() {
     timespec ts;
@@ -161,6 +163,11 @@ int main() {
     const char *name = "AVC";
     long long decode_us = 0, download_us = 0, send_us = 0;
     std::vector<uint8_t> frame;
+    SharedFrame shared;
+    SharedVpp vpp;
+    bool direct = false;
+    unsigned direct_frames = 0;
+    unsigned long long raw_bytes = 0;
     // Idle playback can be paused indefinitely. The read timeout only applies
     // once the next frame starts. Service-level limits bound concurrent users.
     pollfd input{0, POLLIN, 0};
@@ -182,6 +189,9 @@ int main() {
                                   attr, 2, &config));
             }
         }
+        bool requested = !frames && (header[3] & SharedFrame::request);
+        if (requested)
+            header[3] &= ~SharedFrame::request;
         unsigned layer = header[3], pn = header[4], qn = header[5], sn = header[6], bn = header[7];
         REQ(header[0] == mode && header[1] == w && header[2] == h && layer < 32);
         REQ(hv ? (pn == 232 && (!qn || qn == 1000)) : (pn == 1040 && qn == 224));
@@ -217,6 +227,22 @@ int main() {
                 matrix(iq.ScalingList4x4[i], q + 16 * i, 4);
             for (int i = 0; i < 2; i++)
                 matrix(iq.ScalingList8x8[i], q + 96 + 64 * i, 8);
+        }
+        unsigned pitch = w * (ten ? 2 : 1);
+        uint32_t bytes = pitch * h * 3 / 2;
+        if (requested) {
+            // Confirm both endpoints see this particular mapping before writing pixels.
+            uint64_t cookie = 0;
+            if (getrandom(&cookie, sizeof cookie, 0) == sizeof cookie &&
+                shared.claim(getenv("PGS_FRAME_FILE"), bytes, cookie)) {
+                uint32_t offer = SharedFrame::offer + shared.index, accepted = 0;
+                REQ(transfer(&offer, 4, true) && transfer(&cookie, sizeof cookie, true) &&
+                    transfer(&accepted, 4) && accepted <= 1);
+                if (!accepted)
+                    shared.reset();
+            }
+            fprintf(stderr, "DXVA transport=%s slot=%d\n", shared.base ? "ivshmem" : "tcp",
+                    shared.base ? int(shared.index) : -1);
         }
         if (!frames) {
             coded_w = width;
@@ -266,29 +292,73 @@ int main() {
         VA(vaSyncSurface(d, surface));
         auto t1 = now_us();
         ready[layer] = true;
-        VAImage image;
-        VA(vaDeriveImage(d, surface, &image));
-        REQ(image.format.fourcc == (ten ? VA_FOURCC_P010 : VA_FOURCC_NV12) &&
-            image.num_planes == 2);
-        uint8_t *ptr = nullptr;
-        VA(vaMapBuffer(d, image.buf, (void **)&ptr));
-        unsigned pitch = w * (ten ? 2 : 1);
-        uint32_t bytes = pitch * h * 3 / 2;
-        // Never ship uninitialized padding outside the coded picture.
-        frame.resize(bytes);
-        for (unsigned k = 0; k < 2; ++k) {
-            unsigned lines = height >> k, row = width * (ten ? 2 : 1);
-            REQ(image.pitches[k] >= row &&
-                image.offsets[k] + uint64_t(image.pitches[k]) * (lines - 1) + row <=
-                    image.data_size);
-            for (unsigned j = 0; j < lines; ++j)
-                memcpy(frame.data() + k * pitch * h + j * pitch,
-                       ptr + image.offsets[k] + j * image.pitches[k], row);
+        if (!frames && shared.base) {
+            const char *option = getenv("PGS_FRAME_VPP");
+            direct = option && !strcmp(option, "1") &&
+                     vpp.init(d, shared.pixels(), w, h, ten);
         }
-        VA(vaUnmapBuffer(d, image.buf));
-        VA(vaDestroyImage(d, image.image_id));
+        if (direct) {
+            VA(vpp.write(surface, width, height));
+            // Only the visible rectangle is guaranteed by the VPP operation.
+            // Match the CPU path even on drivers that fill the border.
+            unsigned row = width * (ten ? 2 : 1);
+            for (unsigned k = 0; k < 2; ++k) {
+                auto *plane = shared.pixels() + k * pitch * h;
+                unsigned lines = height >> k;
+                if (row < pitch)
+                    for (unsigned j = 0; j < lines; ++j)
+                        memset(plane + j * pitch + row, 0, pitch - row);
+                memset(plane + lines * pitch, 0, ((h >> k) - lines) * pitch);
+            }
+        }
+        if (!direct || !frames) {
+            VAImage image;
+            VA(vaDeriveImage(d, surface, &image));
+            REQ(image.format.fourcc == (ten ? VA_FOURCC_P010 : VA_FOURCC_NV12) &&
+                image.num_planes == 2);
+            uint8_t *ptr = nullptr;
+            VA(vaMapBuffer(d, image.buf, (void **)&ptr));
+            // Both destinations are zeroed once and coded dimensions are fixed.
+            if (!shared.base)
+                frame.resize(bytes);
+            uint8_t *dest = shared.base ? shared.pixels() : frame.data();
+            // Verify VideoProc on the first picture. From the first mismatch
+            // onward replace every row and use CPU readback for the session.
+            bool matches = true;
+            for (unsigned k = 0; k < 2; ++k) {
+                unsigned lines = height >> k, row = width * (ten ? 2 : 1);
+                REQ(image.pitches[k] >= row &&
+                    image.offsets[k] + uint64_t(image.pitches[k]) * (lines - 1) + row <=
+                        image.data_size);
+                for (unsigned j = 0; j < lines; ++j) {
+                    auto *dst = dest + k * pitch * h + j * pitch;
+                    auto *src = ptr + image.offsets[k] + j * image.pitches[k];
+                    if (direct && matches)
+                        matches = !memcmp(dst, src, row);
+                    if (!direct || !matches)
+                        memcpy(dst, src, row);
+                }
+            }
+            VA(vaUnmapBuffer(d, image.buf));
+            VA(vaDestroyImage(d, image.image_id));
+            if (!matches) {
+                fprintf(stderr, "DXVA VideoProc pixel mismatch, using CPU readback\n");
+                vpp.reset();
+                direct = false;
+            }
+        }
+        if (direct)
+            ++direct_frames;
         auto t2 = now_us();
-        REQ(transfer(&bytes, 4, true) && transfer(frame.data(), bytes, true));
+        if (shared.base) {
+            // Do not overwrite this slot until the guest submits its next frame.
+            shared.publish(frames + 1);
+            uint32_t reply = SharedFrame::request | bytes;
+            REQ(transfer(&reply, 4, true));
+        } else {
+            REQ(transfer(&bytes, 4, true) && transfer(frame.data(), bytes, true));
+        }
+        raw_bytes += bytes;
         decode_us += t1 - t0;
         download_us += t2 - t1;
         send_us += now_us() - t2;
@@ -302,6 +372,10 @@ int main() {
     if (frames) {
         fprintf(stderr, "DXVA-%s mean_us prepare_decode=%lld download=%lld send=%lld\n", name,
                 decode_us / frames, download_us / frames, send_us / frames);
+        fprintf(stderr, "DXVA raw_tcp_bytes=%llu shared_bytes=%llu\n",
+                shared.base ? 0 : raw_bytes, shared.base ? raw_bytes : 0);
+        fprintf(stderr, "DXVA vpp_frames=%u\n", direct_frames);
+        vpp.reset();
         vaDestroyContext(d, ctx);
         for (unsigned i = 0; i < 32; ++i)
             if (ready[i])
